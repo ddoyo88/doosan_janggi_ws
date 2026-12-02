@@ -78,6 +78,8 @@ def parse_args():
     p.add_argument("--classification-interval", type=float, default=0., help="정상 객체 CNN 갱신의 추가 최소 간격(초), 기본 0")
     p.add_argument("--unknown-classification-interval", type=float, default=0.,
                    help="알 객체 CNN 재분류 최소 간격(초), 기본 0: 매 처리 프레임 요청")
+    p.add_argument("--unknown-result-max-age", type=float, default=.5,
+                   help="알 객체 분류 결과를 받아들이는 관측 후 최대 시간(초), 기본 0.5. GPU 없는 느린 PC는 늘린다")
     p.add_argument("--classification-frames", type=int, default=4, help="정상 객체 CNN 갱신 프레임 간격; 기본 4")
     p.add_argument("--tracking-low-conf", type=float, default=.1, help="hybrid 기존 ID 추적 보조 검출 하한; 새 객체/종류 갱신에는 사용 안 함")
     p.add_argument("--history-alpha", type=float, default=.2, help="현재 관측 비중; 기본 과거 80%% + 현재 20%%")
@@ -145,6 +147,8 @@ def parse_args():
         p.error("방해 감지 비율은 0~1, 관측 창은 양수, 안정 대기는 0 이상이어야 한다")
     if (not np.isfinite(args.unknown_classification_interval) or args.unknown_classification_interval < 0):
         p.error("미분류 객체의 분류 간격은 0 이상인 유한한 숫자여야 한다")
+    if not np.isfinite(args.unknown_result_max_age) or args.unknown_result_max_age <= 0:
+        p.error("미분류 객체의 분류 결과 최대 시간은 양수여야 한다")
     if (not np.isfinite(args.classification_interval) or args.classification_interval < 0
             or not 0 < args.history_alpha <= 1 or not np.isfinite(args.size_strength) or args.size_strength < 0):
         p.error("분류 간격은 0 이상, 현재 관측 비중은 0~1, 크기 가중치는 0 이상이어야 한다")
@@ -599,7 +603,7 @@ class Worker:
                     continue
                 if not urgent and (not piece.eligible or piece.visual_epoch != epoch):
                     continue
-                if urgent and now-result['metadata']['observed_at'] > .5:
+                if urgent and now-result['metadata']['observed_at'] > getattr(self.args, 'unknown_result_max_age', .5):
                     continue
                 box = observation['box']
                 center = np.array([(box[0]+box[2])/2, (box[1]+box[3])/2])
