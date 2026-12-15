@@ -1,5 +1,11 @@
 # 두산 E0509 장기 로봇 — 사람 ↔ 로봇 장기 대국 · ROS 2 Jazzy · Gazebo 시뮬
 
+> 이 README는 로보틱스 실전 프로젝트 문서화 가이드의 6대 목차(요약·시연 → 아키텍처 → 환경 → 설치 → 실행 → 문제 해결) 순서로 정리되어 있습니다. 설계·검증·의사결정 기록은 [docs/README.md](docs/README.md)에서 분류별로 찾을 수 있습니다.
+
+## 1. 한 줄 요약 & 시연
+
+![실물 대국 시연: 로봇이 말을 집어 옮기는 장면 (4배속, 10초)](docs/assets/demo_real_game.gif)
+
 두산 협동로봇 **E0509**와 ROBOTIS **RH-P12-RN-A** 그리퍼로 사람과 장기를 둡니다. 사람이 판에 말을 두면 로봇이 카메라로 판을 읽고, 엔진(Fairy-Stockfish)으로 수를 정한 다음, 직접 말을 집어 옮깁니다. 잡은 말은 판 밖 묘지로 치웁니다.
 
 - **실물 대국:** RealSense D455F 카메라 → YOLO 말 검출 + CNN 종류 분류 → 판 상태 → 엔진 → 로봇 집기·놓기.
@@ -10,17 +16,10 @@
 
 *Gazebo 카메라 영상에서 32개 말을 검출·분류해 판에 할당한 화면 (2026-12-02, GPU 없는 노트북에서 실행)*
 
-| | |
-|---|---|
-| 환경 | Ubuntu 24.04 · ROS 2 **Jazzy** · Gazebo Harmonic · Python 3.12 |
-| 로봇 | Doosan **E0509** (공식 Jazzy 드라이버 + DRCF 3.0 에뮬레이터) + RH-P12-RN-A 그리퍼 (Tool Flange Serial, Modbus RTU) |
-| 카메라 | Intel RealSense **D455F** (RGB만 사용, depth는 보정 교차검증에만) |
-| 인식 | YOLO 말 위치 검출 + MobileNetV3 종류 분류(14종: 초/한 × 차·마·상·사·포·졸(병)·궁) |
-| 엔진 | Fairy-Stockfish largeboard (`variant janggi`) |
-
 ---
 
-## 1. 전체 구성
+## 2. System Architecture
+
 
 ```
  ┌─────────── 카메라 (RealSense D455F / Gazebo 렌더링 카메라) ───────────┐
@@ -104,7 +103,58 @@ scripts/                      설치·빌드·점검 스크립트
 
 ---
 
-## 2. 빠른 시작 — 시뮬레이션 (Gazebo)
+## 3. Environment & Dependencies
+
+| | |
+|---|---|
+| 환경 | Ubuntu 24.04 · ROS 2 **Jazzy** · Gazebo Harmonic · Python 3.12 |
+| 로봇 | Doosan **E0509** (공식 Jazzy 드라이버 + DRCF 3.0 에뮬레이터) + RH-P12-RN-A 그리퍼 (Tool Flange Serial, Modbus RTU) |
+| 카메라 | Intel RealSense **D455F** (RGB만 사용, depth는 보정 교차검증에만) |
+| 인식 | YOLO 말 위치 검출 + MobileNetV3 종류 분류(14종: 초/한 × 차·마·상·사·포·졸(병)·궁) |
+| 엔진 | Fairy-Stockfish largeboard (`variant janggi`) |
+
+### 공식 저장소에서 가져다 쓰는 것
+| 저장소 | 어떻게 쓰나 |
+|---|---|
+| [`doosan-robotics/doosan-robot2`](https://github.com/doosan-robotics/doosan-robot2) (jazzy) | 공식 드라이버·에뮬레이터. 그리퍼 시리얼용 `FlangeSerialOpen/Close` 서비스만 패치 |
+| [`fhekwn549/e0509_gripper_description`](https://github.com/fhekwn549/e0509_gripper_description) | E0509 + RH-P12 URDF와 `bringup.launch.py` |
+| [`ROBOTIS-GIT/RH-P12-RN-A`](https://github.com/ROBOTIS-GIT/RH-P12-RN-A) | 그리퍼 설명·메시 |
+| [Fairy-Stockfish](https://github.com/fairy-stockfish/Fairy-Stockfish) | 장기 엔진 (`get_engine.sh`가 바이너리를 받음, 저장소에는 없음) |
+
+submodule은 커밋 SHA로 고정합니다. 검증한 버전은 [docs/TESTED_VERSIONS.md](docs/TESTED_VERSIONS.md)에 있습니다.
+
+---
+
+## 4. Installation & Build
+
+
+```bash
+git clone --recursive https://github.com/ddoyo88/doosan_janggi_ws.git ~/doosan_janggi_ws
+cd ~/doosan_janggi_ws
+./scripts/install_host_ubuntu_24_04.sh   # apt 패키지 (sudo 암호 입력)
+./scripts/bootstrap_workspace.sh         # submodule, 패치, rosdep, colcon build
+source /opt/ros/jazzy/setup.bash
+source ~/doosan_janggi_ws/install/setup.bash
+./scripts/verify_workspace.sh ~/doosan_janggi_ws
+./scripts/pull_emulator.sh               # 시뮬용 DRCF 에뮬레이터 Docker 이미지
+```
+
+- 이 저장소 자체가 colcon 워크스페이스입니다. `bootstrap_workspace.sh`는 submodule 초기화, `patches/doosan-jazzy-flange-serial.patch` 적용(이미 적용됐으면 건너뜀), rosdep, colcon build를 합니다.
+- 설치 스크립트는 일반 사용자로 실행하고, 요청될 때 sudo 암호를 입력합니다. 실행 전에 내용을 확인하세요. Docker 그룹 가입은 사실상 root 권한이라 자동으로 하지 않습니다.
+- `janggi/`, `src/janggi/` 아래 Python 도구는 `COLCON_IGNORE`가 있어 빌드 대상이 아니고, 각자의 `run.sh`로 실행합니다.
+
+### 새 터미널을 열 때마다
+```bash
+source /opt/ros/jazzy/setup.bash
+source ~/doosan_janggi_ws/install/setup.bash
+```
+
+---
+
+## 5. How to Run (Simulation / Real)
+
+### 5-1. 시뮬레이션 (Gazebo)
+
 
 설치(4장)를 마친 뒤 터미널 두 개를 씁니다.
 
@@ -132,7 +182,7 @@ cd ~/doosan_janggi_ws/janggi
 - 옵션: `--human-side red`(사람이 한), `--no-motion`(로봇은 움직이지 않고 엔진 수만 표시), `--movetime 3000`(엔진 생각 시간 ms), `gpu:=nvidia`(launch, NVIDIA PRIME 렌더링)
 - ⚠️ 실제 로봇 드라이버와 시뮬을 동시에 켜지 마세요. 둘 다 `dsr01` 이름을 써서 명령이 어디로 갈지 보장되지 않습니다.
 
-### GPU 없는 PC에서 실행할 때
+#### GPU 없는 PC에서 실행할 때
 
 DRCF 에뮬레이터가 CPU 코어 4개를 쓰고 인식도 CPU로 돌면 UI 인식이 초당 1장 아래로 떨어집니다. 이때는 아래 두 옵션을 늘려 줍니다.
 
@@ -150,19 +200,18 @@ Intel i5 CometLake-U 노트북(내장 그래픽, CPU 전용 torch)에서 위 옵
 
 자세한 시뮬 설정·물리 한계·카메라 보정은 [docs/GAZEBO_CALIBRATED_SCENE.md](docs/GAZEBO_CALIBRATED_SCENE.md), [src/janggi/robot_game/README.md](src/janggi/robot_game/README.md)를 참고하세요.
 
----
+### 5-2. 실물 대국 (사람 ↔ 로봇)
 
-## 3. 실물 대국 (사람 ↔ 로봇)
 
-### 3-1. 처음 1회 준비
+#### 처음 1회 준비
 ```bash
 cd ~/doosan_janggi_ws
 ./janggi/setup_venv.sh              # 인식용 venv (torch CUDA 포함 약 6 GB)
 ./src/janggi/engine/get_engine.sh   # Fairy-Stockfish → src/janggi/engine/bin/fairy-stockfish
 ```
-그리고 5장 보정을 끝내 `src/janggi/calibration/config/calibration.yaml`이 있어야 합니다.
+그리고 5-3 보정을 끝내 `src/janggi/calibration/config/calibration.yaml`이 있어야 합니다.
 
-### 3-2. 매번 하는 순서
+#### 매번 하는 순서
 1. 시뮬레이터(`sim_gazebo.launch.py`, `mode:=virtual`, 에뮬레이터 컨테이너)는 **켜지 않습니다**.
 2. 터미널 1 — 실제 로봇 드라이버:
    ```bash
@@ -185,7 +234,7 @@ cd ~/doosan_janggi_ws
 
 현재 기본 비전 모델 `models/weights.pt`는 말 위치만 검출하므로, 실물 대국은 14클래스 모델(`weights_14class.pt`)이나 `--model-mode hybrid`(위치 검출 + CNN 분류)를 씁니다.
 
-### 3-3. 로봇 단독 명령 (점검용)
+#### 로봇 단독 명령 (점검용)
 ```bash
 # 팔 이동
 ros2 service call /dsr01/motion/move_joint dsr_msgs2/srv/MoveJoint \
@@ -196,49 +245,13 @@ ros2 service call /dsr01/gripper/close std_srvs/srv/Trigger
 ros2 topic pub /dsr01/gripper/position_cmd std_msgs/msg/Int32 "{data: 350}" --once
 ```
 
----
+### 5-3. 보정 (실물)
 
-## 4. 설치 (처음 1회)
-
-```bash
-git clone --recursive https://github.com/ddoyo88/doosan_janggi_ws.git ~/doosan_janggi_ws
-cd ~/doosan_janggi_ws
-./scripts/install_host_ubuntu_24_04.sh   # apt 패키지 (sudo 암호 입력)
-./scripts/bootstrap_workspace.sh         # submodule, 패치, rosdep, colcon build
-source /opt/ros/jazzy/setup.bash
-source ~/doosan_janggi_ws/install/setup.bash
-./scripts/verify_workspace.sh ~/doosan_janggi_ws
-./scripts/pull_emulator.sh               # 시뮬용 DRCF 에뮬레이터 Docker 이미지
-```
-
-- 이 저장소 자체가 colcon 워크스페이스입니다. `bootstrap_workspace.sh`는 submodule 초기화, `patches/doosan-jazzy-flange-serial.patch` 적용(이미 적용됐으면 건너뜀), rosdep, colcon build를 합니다.
-- 설치 스크립트는 일반 사용자로 실행하고, 요청될 때 sudo 암호를 입력합니다. 실행 전에 내용을 확인하세요. Docker 그룹 가입은 사실상 root 권한이라 자동으로 하지 않습니다.
-- `janggi/`, `src/janggi/` 아래 Python 도구는 `COLCON_IGNORE`가 있어 빌드 대상이 아니고, 각자의 `run.sh`로 실행합니다.
-
-### 새 터미널을 열 때마다
-```bash
-source /opt/ros/jazzy/setup.bash
-source ~/doosan_janggi_ws/install/setup.bash
-```
-
-### 공식 저장소에서 가져다 쓰는 것
-| 저장소 | 어떻게 쓰나 |
-|---|---|
-| [`doosan-robotics/doosan-robot2`](https://github.com/doosan-robotics/doosan-robot2) (jazzy) | 공식 드라이버·에뮬레이터. 그리퍼 시리얼용 `FlangeSerialOpen/Close` 서비스만 패치 |
-| [`fhekwn549/e0509_gripper_description`](https://github.com/fhekwn549/e0509_gripper_description) | E0509 + RH-P12 URDF와 `bringup.launch.py` |
-| [`ROBOTIS-GIT/RH-P12-RN-A`](https://github.com/ROBOTIS-GIT/RH-P12-RN-A) | 그리퍼 설명·메시 |
-| [Fairy-Stockfish](https://github.com/fairy-stockfish/Fairy-Stockfish) | 장기 엔진 (`get_engine.sh`가 바이너리를 받음, 저장소에는 없음) |
-
-submodule은 커밋 SHA로 고정합니다. 검증한 버전은 [docs/TESTED_VERSIONS.md](docs/TESTED_VERSIONS.md)에 있습니다.
-
----
-
-## 5. 보정 (실물)
 
 카메라와 판이 고정된 상태에서 한 번 합니다. 판이나 카메라를 옮기면 다시 합니다.
 
 ```bash
-# 터미널 1: 로봇 드라이버 (3-2의 2번)
+# 터미널 1: 로봇 드라이버 (5-2 "매번 하는 순서"의 2번)
 # 터미널 2:
 cd ~/doosan_janggi_ws/src/janggi/calibration
 ./setup_venv.sh          # 처음 한 번
@@ -260,11 +273,12 @@ cd ~/doosan_janggi_ws/src/janggi/calibration
 
 ---
 
-## 6. 문제 해결
+## 6. Troubleshooting & Key Issues
+
 
 | 증상 | 원인 | 대응 |
 |---|---|---|
-| UI 상태줄이 계속 `안정 확인 중`, `종류 0/32` | 인식이 너무 느림 (GPU 없음, 에뮬레이터가 CPU 점유) | 2장 "GPU 없는 PC에서 실행할 때" 옵션 사용 |
+| UI 상태줄이 계속 `안정 확인 중`, `종류 0/32` | 인식이 너무 느림 (GPU 없음, 에뮬레이터가 CPU 점유) | 5-1 "GPU 없는 PC에서 실행할 때" 옵션 사용 |
 | `Package 'e0509_gripper_description' not found` | 이 워크스페이스의 `install/setup.bash`를 source하지 않음 | 4장 "새 터미널을 열 때마다" |
 | `ModuleNotFoundError: rclpy` | 다른 venv의 python3이 잡힘 | `run.sh`로 실행 |
 | 드라이버 `RT data is stale`가 계속 늘어남 | PC ↔ 로봇 네트워크 끊김 | 유선 랜 권장. 복구 후 드라이버만 다시 실행 |
@@ -277,6 +291,7 @@ cd ~/doosan_janggi_ws/src/janggi/calibration
 
 ## 7. 더 자세한 문서
 
+- [docs/README.md](docs/README.md): 문서 색인 (기획 · 설계 · 의사결정 · 기술 검증 · V&V · 트러블슈팅 분류)
 - [docs/WORKSPACE_TECHNICAL_GUIDE.html](docs/WORKSPACE_TECHNICAL_GUIDE.html): 발표용 기술 설명서. 전체 동작, 비전·추적·좌표 보정·로봇 제어, ROS 패키지 37개와 주요 도구를 그림 10개로 정리 (브라우저에서 오프라인으로 열림)
 - [docs/DEVELOPMENT_HISTORY.html](docs/DEVELOPMENT_HISTORY.html): 커밋별 변경 흐름과 실제 실행 화면
 - [docs/RUNBOOK.md](docs/RUNBOOK.md): 실행 순서와 장애 대응 ([9장 장기 보정·이동 도구](docs/RUNBOOK.md#9-장기-보정이동-도구))
